@@ -1,0 +1,26 @@
+{
+  "$schema": "https://tkytel.github.io/mantela/0.1.x/mantela.schema.json",
+  "version": "0.1.0",
+  "aboutMe": {
+    "name": "Example Station",
+    "preferredPrefix": [
+      "200"
+    ],
+    "identifier": "123e4567-e89b-12d3-a456-426614174000"
+  },
+  "extensions": [
+    {
+      "name": "上書き",
+      "extension": "6002",
+      "type": "phone"
+    }
+  ],
+  "providers": [
+    {
+      "name": "Station C",
+      "prefix": "320",
+      "identifier": "c3d4e5f6-0718-4293-a4b5-c6d7e8f90a1b",
+      "mantela": "https://station-c.example.org/.well-known/mantela.json"
+    }
+  ]
+}

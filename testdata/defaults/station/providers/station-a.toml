@@ -1,0 +1,10 @@
+# [trunk] の既定値をそのまま使う
+name = "Station A"
+prefix = "60"             # 内線 6001 / 6002 と station-b の prefix に重なる（警告）
+
+[trunk]
+host = "192.0.2.10"
+
+[pjsip.registration]
+expiration = 60
+forbidden_retry_interval = 300

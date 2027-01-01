@@ -1,7 +1,7 @@
-// Package station loads a station directory (station.toml, extensions/, providers/).
+// Package station loads a station directory (station.toml, defaults.toml, extensions/,
+// providers/).
 //
-// Stage 0 (MVP) does not read defaults.toml, and supports only kind = "device"
-// extensions and mode = "register" trunks.
+// Only kind = "device" extensions and mode = "register" trunks are supported so far.
 package station
 
 import (
@@ -39,8 +39,10 @@ type Station struct {
 	// Providers are ordered by slug as a string.
 	Providers []*Provider
 
-	// Warnings found while loading (unknown keys, etc.).
+	// Warnings found while loading (unknown keys, etc.) and by Validate.
 	Warnings []string
+
+	defaults defaults
 }
 
 // Extension is one extensions/<number>.toml.
@@ -75,7 +77,7 @@ type Provider struct {
 
 // Trunk is [trunk] in providers/<slug>.toml.
 type Trunk struct {
-	Mode        string // only "register" in stage 0
+	Mode        string // only "register" so far
 	Host        string
 	StripPrefix bool
 	Prepend     string
@@ -107,7 +109,7 @@ type stationFile struct {
 	} `toml:"mantela"`
 	Asterisk struct {
 		Secrets *string `toml:"secrets"`
-		Hop     *bool   `toml:"hop"` // read but unused in stage 0 (inter-PBX hop comes in stage 2)
+		Hop     *bool   `toml:"hop"` // read but unused (inter-PBX hop comes in stage 2)
 	} `toml:"asterisk"`
 }
 
@@ -130,7 +132,7 @@ type providerFile struct {
 	Enabled    *bool                     `toml:"enabled"`
 	Publish    *bool                     `toml:"publish"`
 	Note       string                    `toml:"note"`
-	Trunk      *trunkFile                `toml:"trunk"`
+	Trunk      trunkFile                 `toml:"trunk"`
 	Pjsip      map[string]map[string]any `toml:"pjsip"`
 }
 
@@ -143,12 +145,6 @@ type trunkFile struct {
 	ContactUser string `toml:"contact_user"`
 }
 
-// [pjsip.*] section types allowed for each element
-var (
-	extensionSections = []string{"auth", "aor", "endpoint"}
-	registerSections  = []string{"auth", "aor", "endpoint", "registration", "identify"}
-)
-
 // Load loads the station directory dir.
 //
 // Even on error, it returns the Station once station.toml is read, so that Warnings can be shown.
@@ -158,6 +154,7 @@ func Load(dir string) (*Station, error) {
 		return st, err
 	}
 	var errs []error
+	errs = append(errs, st.loadDefaults()...)
 	errs = append(errs, st.loadExtensions()...)
 	errs = append(errs, st.loadProviders()...)
 	return st, errors.Join(errs...)
@@ -216,7 +213,8 @@ func (st *Station) loadExtensions() []error {
 }
 
 func (st *Station) loadExtension(file tomlFile) (*Extension, []error) {
-	var f extensionFile
+	// Decoding over the defaults replaces only the keys written in the file
+	f := st.defaults.extension
 	md, err := toml.DecodeFile(file.path, &f)
 	if err != nil {
 		return nil, []error{fmt.Errorf("%s: %w", file.path, err)}
@@ -231,7 +229,7 @@ func (st *Station) loadExtension(file tomlFile) (*Extension, []error) {
 	default:
 		errs = append(errs, fmt.Errorf("%s: kind = %q is invalid (device / group / dialplan)", file.path, f.Kind))
 	}
-	pjsip, perrs := pjsipSections(md, file.path, f.Pjsip, extensionSections, "extensions")
+	pjsip, perrs := pjsipSections(md, file.path, toml.Key{"pjsip"}, f.Pjsip, extensionKeys, "extensions")
 	errs = append(errs, perrs...)
 	if len(errs) > 0 {
 		return nil, errs
@@ -245,7 +243,7 @@ func (st *Station) loadExtension(file tomlFile) (*Extension, []error) {
 		Identifier: f.Identifier,
 		Model:      f.Model,
 		Publish:    boolOr(f.Publish, true),
-		Pjsip:      pjsip,
+		Pjsip:      mergeSections(st.defaults.extensionPjsip, pjsip),
 	}
 	if e.Type == "" {
 		e.Type = "phone" // default for kind = "device"
@@ -270,7 +268,8 @@ func (st *Station) loadProviders() []error {
 }
 
 func (st *Station) loadProvider(file tomlFile) (*Provider, []error) {
-	var f providerFile
+	// Decoding over the defaults replaces only the keys written in the file
+	f := st.defaults.provider
 	md, err := toml.DecodeFile(file.path, &f)
 	if err != nil {
 		return nil, []error{fmt.Errorf("%s: %w", file.path, err)}
@@ -288,8 +287,11 @@ func (st *Station) loadProvider(file tomlFile) (*Provider, []error) {
 		Publish:    boolOr(f.Publish, true),
 	}
 
+	// [provider.trunk] in defaults.toml only fills in a [trunk] written in the file.
+	// It does not turn a provider without [trunk] into a trunk.
+	hasTrunk := md.IsDefined("trunk")
 	var errs []error
-	if f.Trunk != nil {
+	if hasTrunk {
 		t := f.Trunk
 		switch t.Mode {
 		case "register":
@@ -313,10 +315,10 @@ func (st *Station) loadProvider(file tomlFile) (*Provider, []error) {
 		}
 	}
 	// Without [trunk] no pjsip config is generated, so [pjsip.*] is not read
-	if p.Trunk != nil {
-		pjsip, perrs := pjsipSections(md, file.path, f.Pjsip, registerSections, "mode = \"register\" trunks")
+	if hasTrunk {
+		pjsip, perrs := pjsipSections(md, file.path, toml.Key{"pjsip"}, f.Pjsip, registerKeys, "mode = \"register\" trunks")
 		errs = append(errs, perrs...)
-		p.Pjsip = pjsip
+		p.Pjsip = mergeSections(st.defaults.providerPjsip, pjsip)
 	} else if len(f.Pjsip) > 0 {
 		st.warnf("%s: [pjsip.*] is ignored because there is no [trunk]", file.path)
 	}
@@ -333,13 +335,13 @@ func (st *Station) warnf(format string, args ...any) {
 // warnUndecoded warns about unknown keys that matched no field.
 // If a whole table is unknown, only the table name is reported.
 //
-// passthrough is a table used as is without interpretation. Keys under it are skipped,
+// passthrough are tables used as is without interpretation. Keys under them are skipped,
 // because BurntSushi/toml also reports keys of inline tables inside a table decoded
 // into map[string]any in Undecoded().
-func (st *Station) warnUndecoded(path string, md toml.MetaData, passthrough toml.Key) {
+func (st *Station) warnUndecoded(path string, md toml.MetaData, passthrough ...toml.Key) {
 	undecoded := md.Undecoded()
 	for _, k := range undecoded {
-		if hasPrefix(k, passthrough) {
+		if slices.ContainsFunc(passthrough, func(p toml.Key) bool { return hasPrefix(k, p) }) {
 			continue
 		}
 		if slices.ContainsFunc(undecoded, func(p toml.Key) bool { return len(p) < len(k) && hasPrefix(k, p) }) {

@@ -1,0 +1,27 @@
+unknown_top = 1           # 警告して使わない
+
+[extension]
+type = "smartphone"
+publish = false
+unknown_key = "警告して使わない"
+
+[extension.pjsip.endpoint]
+disallow = "all"
+allow = ["alaw", "ulaw"]
+context = "from-phones"
+language = "ja"
+
+[extension.pjsip.auth]
+realm = "example"
+
+[provider]
+publish = false
+
+[provider.trunk]          # [trunk] を書いた provider にだけ効く
+mode = "register"
+strip_prefix = false
+prepend = "9"
+
+[provider.pjsip.registration]
+retry_interval = 30
+expiration = 600

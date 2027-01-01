@@ -1,0 +1,8 @@
+# [trunk] の既定値を上書きする。既定値の prepend は "" で消せる
+name = "Station B"
+prefix = "605"
+
+[trunk]
+host = "192.0.2.20"
+strip_prefix = true
+prepend = ""

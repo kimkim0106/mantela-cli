@@ -1,0 +1,11 @@
+# defaults.toml との合成と、check の警告を確かめる局ディレクトリ
+[mantela-cli]
+version = 1
+
+[mantela]
+version = "0.1.0"
+
+[mantela.aboutMe]
+identifier = "123e4567-e89b-12d3-a456-426614174000"
+name = "Example Station"
+preferredPrefix = ["200"]

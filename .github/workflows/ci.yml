@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: test -z "$(gofmt -l . | tee /dev/stderr)"
+      - run: go mod tidy -diff
+      - run: go vet ./...
+      - run: go vet -tags=integration ./...
+      - run: go test ./...
+
+  # Load the generated config into a real Asterisk (the integration tests)
+  asterisk:
+    name: asterisk ${{ matrix.major }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        major: [20, 22]
+    env:
+      IMAGE_TAR: /tmp/asterisk-image.tar
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      # Building the image compiles Asterisk, so keep it until a file in test/asterisk changes
+      - id: image
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.IMAGE_TAR }}
+          key: asterisk-${{ matrix.major }}-${{ runner.arch }}-${{ hashFiles('test/asterisk/**') }}
+      - if: steps.image.outputs.cache-hit == 'true'
+        run: docker load --input "$IMAGE_TAR"
+      # Fail if the pattern matches no release, which go test only reports as a warning
+      - name: go test
+        run: |
+          set -o pipefail
+          go test -v -count=1 -timeout 25m -tags=integration -run '^TestAsteriskLoad$/^${{ matrix.major }}\.' . | tee /tmp/test.log
+          grep -q -e '--- PASS: TestAsteriskLoad/${{ matrix.major }}\..*/loads' /tmp/test.log
+      - if: steps.image.outputs.cache-hit != 'true'
+        run: docker save --output "$IMAGE_TAR" $(docker image ls --format '{{.Repository}}:{{.Tag}}' mantela-cli-test-asterisk)
+      - if: steps.image.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.IMAGE_TAR }}
+          key: ${{ steps.image.outputs.cache-primary-key }}

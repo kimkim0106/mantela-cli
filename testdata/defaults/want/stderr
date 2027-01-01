@@ -1,0 +1,5 @@
+warning: testdata/defaults/station/defaults.toml: unknown key unknown_top is ignored
+warning: testdata/defaults/station/defaults.toml: unknown key extension.unknown_key is ignored
+warning: testdata/defaults/station/providers/station-b.toml: prefix "605" starts with prefix "60" of testdata/defaults/station/providers/station-a.toml
+warning: testdata/defaults/station/extensions/6001.toml: extension number "6001" starts with prefix "60" of testdata/defaults/station/providers/station-a.toml
+warning: testdata/defaults/station/extensions/6002.toml: extension number "6002" starts with prefix "60" of testdata/defaults/station/providers/station-a.toml

@@ -144,6 +144,8 @@ strip_prefix = true
 
 - 内線とトランクでは設定の傾向が違う（`max_contacts` は内線でしか意味がない、dtmf やコーデックも変えることが多い）ので、共通の層は設けない。`language` などを2回書くのは許容する
 - `station.toml` と分けておくのは、手でコメントを添えて育てるファイルだから。将来 `station.toml` を CLI で書き換えるようになっても、こちらのコメントは消えない
+- `[provider.trunk]` は、`[trunk]` を書いた provider の足りない項目を補うだけで、`[trunk]` の無い provider をトランクにはしない
+- `[pjsip.*]` の既定値を消したいときは、要素ファイルに空の配列を書く（`allow = []`）。そのキーは1行も出力されない
 - ファイルが無ければ既定値なし（各項目の組み込みの既定値を使う）
 
 ### 組み込みの既定値
@@ -223,6 +225,7 @@ qualify_frequency = "60"
 
 セクションの骨組みに当たるキー（`type`、endpoint の `aors` / `auth` / `outbound_auth`、auth の `username`、registration の `server_uri` / `client_uri`、identify の `endpoint` / `match` など）は道具が生成する。これらを `[pjsip.*]` に書いたら `check` でエラーにする。移行時に変えたいものは `[trunk]` の `username` / `contact_user` のような専用の項目で上書きする。
 
+- `[pjsip.auth]` に `password` を書いた場合もエラーにする。生成する `pjsip.conf` にパスワードが入ってしまうため（書く場所は後述「パスワード」）
 - `context` を書かなければ、道具が既定の生成コンテキストを入れる（後述「ダイヤルプランの持ち方」）
 - 発信者番号（`callerid`）は内線の `name` から作らない。日本語の名前は、ATA や電話機によっては正しく表示されないため。必要なら `[pjsip.endpoint] callerid` に書く
 - transport は生成しない。transport は利用者の `pjsip.conf` に定義し、使う名前を `[pjsip.endpoint] transport`（登録は `[pjsip.registration] transport`）で指定する。全内線・全トランクで同じなら `defaults.toml` にまとめて書く
@@ -356,7 +359,11 @@ contact_user = "SIP-TRUNK-12345678"
 
 - テンプレートは参照より先に定義されている必要があるため、読み込み順は道具が保証する。生成した `pjsip.conf` の先頭で `station.toml` の `[asterisk] secrets` を `#include` する。利用者が自分の `pjsip.conf` に足すのは、生成した `pjsip.conf` を読み込む1行だけで、順序を間違えることはない
 - `build` は `secrets.required`（必要なテンプレート名の一覧）も出力。局ディレクトリが無い PBX 上でも `secret check` で不足を検出できる
-- 反映の順序が重要で、secrets ファイルやテンプレートが無いと pjsip 設定全体の読込が失敗するため、`secret check` が通ってから `pjsip reload` する
+- `secret check [--secrets FILE] [SECRETS_REQUIRED]` は、テンプレートが無いか、`password` が空なら非0で終了する。`(!)` の付け忘れは Asterisk が問題なく読むので、エラーにしない。`SECRETS_REQUIRED` を渡すと、secrets ファイルの場所は同じディレクトリの生成した `pjsip.conf` の `#include` から読む。省略すると局ディレクトリから調べる。secrets ファイルの中の `#include` はたどらず、警告する
+- 反映の順序が重要なので、`secret check` が通ってから `pjsip reload` する。不足があるときの Asterisk 20 と 22 の動きは次のとおり（読み込みテストで確認している）
+  - secrets ファイルが無い: `pjsip.conf` 全体が読み込まれない
+  - テンプレートが無い: それを参照する auth のところで読み込みが止まり、**それより後ろの内線とトランクが全部無くなる**。前にある内線は動き、ログには警告しか出ないので気づきにくい
+  - `password` が空: その内線（トランク）の auth だけが作られない
 - 発行するパスワード（内線、`accept` トランク）は `secret gen` で生成し一度だけ表示。相手局から受け取るもの（`register` トランク）は `secret set` で非表示入力
 
 ### TOML に書く（非推奨）
@@ -405,12 +412,13 @@ mantela-cli check --remote [SLUG ...]  # 相手局の mantela.json と照合（�
 ### check の内容
 
 - 内線番号・identifier・prefix の重複、prefix の前方一致の重なり（警告）、内線番号と prefix の衝突（警告）
+- 生成物の中で意味が変わってしまう文字を含む内線番号・slug・prefix（空白、`,`、`[`、ダイヤルプランのパターン文字など）
 - Mantela type の列挙外、identifier の文字種（Mantela スキーマ: `^[\x21-\x7E]+$`）
 - `group` の members 欠落・存在しない内線や `kind = "device"` 以外の内線の参照・identifier の無い内線の参照、`dialplan` の target 欠落
 - members が非公開内線を含むのに group が公開されている
 - `type` が `main` / `switchboard` / `alias` なのに `kind = "group"` でない（前述）
 - `[trunk] mode` ごとの必須項目（`register` / `ip` の `host` など）
-- `hop = true` のとき、`0` で始まる内線番号・prefix（エラー）と `preferredPrefix`（警告）
+- `hop = true` のとき、`0` で始まる内線番号・prefix（エラー）と `preferredPrefix`（警告）（段階2で `hop` と一緒に作る）
 - 道具が生成するキーを `[pjsip.*]` に書いた、トップレベルと `[mantela]` に同じキーを書いた（前述）
 - 外の secrets ファイルと TOML の `[secret]` に同じテンプレート名がある（エラー）、TOML にパスワードがある（警告）（前述「TOML に書く（非推奨）」）
 - 公開する provider の `identifier` と `url`（前述）
@@ -468,6 +476,7 @@ provider の `name` / `identifier` は相手の aboutMe の写しなので、時
 
 - 印には、生成物の本文（印の行より後ろ）の sha256 を入れる。本文が同じならハッシュも同じなので、出力の決定性と `build --check` を崩さない
 - 本文とハッシュが合わなければ、生成物が手で編集されたとみなす。`build` は警告して上書きを止め、`secret check` も反映前に同じ警告を出す
+- `secrets.required` には印を入れない。テンプレート名を並べただけのファイルで、利用者のファイルと名前が重なることも手で直すことも考えにくいため
 - 道具のバージョンは印に入れない。入れると道具を更新しただけで出力が変わり、`build --check` が差分ありと判定してしまうため
 - git のコミットハッシュも入れない。git が無い PBX では取れず、生成物を同じリポジトリにコミットするとコミットのたびに変わってしまうため
 - `mantela.json` には印を入れない。JSON にはコメントが書けず、印のために Mantela に無い項目を足すのも避けたいので、上書きの保護は Asterisk 用の生成物だけにする
