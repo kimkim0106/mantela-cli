@@ -4,6 +4,8 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"os/exec"
@@ -15,11 +17,39 @@ import (
 	"time"
 )
 
-// The Asterisk releases to test with (the LTS versions in DESIGN.md). The sha256 are from
-// https://downloads.asterisk.org/pub/telephony/asterisk/releases/asterisk-<version>.sha256
-var asteriskReleases = []struct{ version, sha256 string }{
-	{"20.22.0", "ca4a5cbfa0e8b4fa683ae6aa8302769244b6208f1cc466e6025f89457df418e5"},
-	{"22.12.0", "f8b2ba98aac6c4ff3376bc0a2868bea6ed577ca684efb7ec739ae6e8ce6e35e2"},
+// asteriskDir has the Dockerfile and releases.sha256, which lists the Asterisk releases to
+// test with (the LTS versions in DESIGN.md) in the format of the .sha256 files in
+// https://downloads.asterisk.org/pub/telephony/asterisk/releases/
+const asteriskDir = "test/asterisk"
+
+var releaseRe = regexp.MustCompile(`(?m)^([0-9a-f]{64})  asterisk-([0-9.]+)\.tar\.gz$`)
+
+// asteriskImage returns the image of an Asterisk release, and builds it if there is none.
+//
+// The tag has a hash of asteriskDir, so the image is built again only when a file there
+// changes. Building compiles Asterisk, which takes several minutes.
+func asteriskImage(t *testing.T, version, sum string) string {
+	t.Helper()
+	image := "mantela-cli-test-asterisk:" + version + "-" + hashDir(t, asteriskDir)
+	if exec.Command("docker", "image", "inspect", image).Run() == nil {
+		return image
+	}
+	docker(t, "build", "--quiet", "--tag", image,
+		"--build-arg", "ASTERISK_VERSION="+version,
+		"--build-arg", "ASTERISK_SHA256="+sum,
+		asteriskDir)
+	return image
+}
+
+// hashDir returns a short hash of the names and contents of the files in dir.
+func hashDir(t *testing.T, dir string) string {
+	t.Helper()
+	h := sha256.New()
+	for _, name := range listFiles(t, dir) {
+		content := readFile(t, filepath.Join(dir, name))
+		fmt.Fprintf(h, "%s %d\n%s", name, len(content), content)
+	}
+	return hex.EncodeToString(h.Sum(nil))[:12]
 }
 
 // TestAsteriskLoad loads the generated config into a real Asterisk in Docker.
@@ -27,14 +57,15 @@ var asteriskReleases = []struct{ version, sha256 string }{
 // /etc/asterisk is samples/pbx (the files the user writes), with the output for
 // testdata/sample/station in mantela-cli/.
 func TestAsteriskLoad(t *testing.T) {
-	for _, r := range asteriskReleases {
-		t.Run(r.version, func(t *testing.T) {
+	releases := releaseRe.FindAllStringSubmatch(readFile(t, filepath.Join(asteriskDir, "releases.sha256")), -1)
+	if len(releases) == 0 {
+		t.Fatal("no Asterisk releases to test with")
+	}
+	for _, r := range releases {
+		sum, version := r[1], r[2]
+		t.Run(version, func(t *testing.T) {
 			t.Parallel()
-			image := "mantela-cli-test-asterisk:" + r.version
-			docker(t, "build", "--quiet", "--tag", image,
-				"--build-arg", "ASTERISK_VERSION="+r.version,
-				"--build-arg", "ASTERISK_SHA256="+r.sha256,
-				"test/asterisk")
+			image := asteriskImage(t, version, sum)
 
 			t.Run("loads", func(t *testing.T) { t.Parallel(); testLoads(t, image) })
 			t.Run("secrets file missing", func(t *testing.T) {

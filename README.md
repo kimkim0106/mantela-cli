@@ -78,7 +78,7 @@ go test -run TestGolden . -update   # rewrite the expected files in testdata/*/w
 go test -tags=integration ./...     # also load the output into Asterisk 20 and 22 (needs Docker)
 ```
 
-The first integration run builds Asterisk from source, which takes several minutes.
+The first integration run builds Asterisk from source, which takes several minutes. The images are kept and built again only when a file in [test/asterisk](test/asterisk) changes.
 
 ## Reference
 

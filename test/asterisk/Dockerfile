@@ -1,7 +1,7 @@
 # Asterisk for the integration tests, built from the official source tarball
 # with only the modules the tests need. There is no official Docker image.
 #
-# The versions and their sha256 are in integration_test.go.
+# The versions and their sha256 are in releases.sha256.
 FROM debian:bookworm-slim AS build
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential bzip2 ca-certificates curl patch pkg-config \
