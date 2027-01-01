@@ -67,7 +67,7 @@ func MantelaJSON(st *station.Station) ([]byte, error) {
 		m.Set("prefix", p.Prefix)
 		m.Set("identifier", p.Identifier)
 		m.Set("mantela", p.URL)
-		// In stage 0, unavailable is output only when enabled = false
+		// unavailable cannot be set explicitly yet, so it is output only when enabled = false
 		if !p.Enabled {
 			m.Set("unavailable", true)
 		}

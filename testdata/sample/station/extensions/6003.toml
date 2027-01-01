@@ -3,13 +3,5 @@ name = "FAX"
 type = "fax"
 
 [pjsip.endpoint]
-transport = "transport-udp"
-disallow = "all"
-allow = ["ulaw"]
-dtmf_mode = "auto"
-language = "ja"
-tone_zone = "jp"
-t38_udptl = "yes"
-
-[pjsip.aor]
-max_contacts = 1
+allow = ["ulaw"]          # 配列ごと上書き
+t38_udptl = "yes"         # defaults.toml に無いキーは後ろに足す

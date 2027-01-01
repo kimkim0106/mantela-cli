@@ -1,0 +1,13 @@
+# 位置は defaults.toml のまま値を上書きし、無いキーは後ろに足す
+name = "上書き"
+type = "phone"
+publish = true
+
+[pjsip.endpoint]
+t38_udptl = "yes"
+language = "en"
+disallow = []             # 空の配列で、既定値の行を消す
+allow = "!all,g722"
+
+[pjsip.aor]
+max_contacts = 1

@@ -10,14 +10,3 @@ host = "192.0.2.10"
 # 移行前の PBX で使っていた値を引き継ぐ（省略時は slug から生成）
 username = "SIP-TRUNK-12345678"
 contact_user = "SIP-TRUNK-12345678"
-
-[pjsip.endpoint]
-transport = "transport-udp"
-disallow = "all"
-allow = ["alaw", "ulaw"]
-dtmf_mode = "rfc4733"
-language = "ja"
-tone_zone = "jp"
-
-[pjsip.registration]
-transport = "transport-udp"

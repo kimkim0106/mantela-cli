@@ -28,32 +28,53 @@ var (
 	ErrEdited       = errors.New("generated file has been edited by hand")
 )
 
-// CheckOverwrite checks whether a generated file may be written to path.
-// It returns nil if the file does not exist, or has the header and a matching hash.
-func CheckOverwrite(path string) error {
+// CheckMark checks that the file at path has the generated-file header and that its hash
+// matches the content. Otherwise the error is ErrNotGenerated or ErrEdited.
+func CheckMark(path string) error {
 	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
 	if err != nil {
 		return err
 	}
 	mark, rest, _ := strings.Cut(string(data), "\n")
 	if mark != MarkLine {
-		return fmt.Errorf("%s: refusing to overwrite: %w (no generated-file header). Use a directory dedicated to mantela-cli as the output", path, ErrNotGenerated)
+		return fmt.Errorf("%s: %w (no generated-file header)", path, ErrNotGenerated)
 	}
 	hashLine, body, _ := strings.Cut(rest, "\n")
 	sum := sha256.Sum256([]byte(body))
 	if hashLine != hashPrefix+hex.EncodeToString(sum[:]) {
-		return fmt.Errorf("%s: refusing to overwrite: %w (sha256 in the header does not match the content). Move the changes into the station directory, delete this file, and build again", path, ErrEdited)
+		return fmt.Errorf("%s: %w (sha256 in the header does not match the content)", path, ErrEdited)
 	}
 	return nil
+}
+
+// CheckOverwrite checks whether a generated file may be written to path.
+// It returns nil if the file does not exist, or has the header and a matching hash.
+func CheckOverwrite(path string) error {
+	err := CheckMark(path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return nil
+	case errors.Is(err, ErrNotGenerated):
+		return fmt.Errorf("refusing to overwrite: %w. Use a directory dedicated to mantela-cli as the output", err)
+	case errors.Is(err, ErrEdited):
+		return fmt.Errorf("refusing to overwrite: %w. Move the changes into the station directory, delete this file, and build again", err)
+	}
+	return err
+}
+
+// UpToDate reports whether the file at path already has the content data.
+func UpToDate(path string, data []byte) (bool, error) {
+	old, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil && bytes.Equal(old, data), err
 }
 
 // WriteFile writes data to path, skipping the write if the content is unchanged.
 // It writes a temporary file and renames it, so a failure never leaves a partial file.
 func WriteFile(path string, data []byte) error {
-	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, data) {
+	if ok, err := UpToDate(path, data); err == nil && ok {
 		return nil
 	}
 	dir := filepath.Dir(path)
